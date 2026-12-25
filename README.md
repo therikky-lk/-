@@ -81,3 +81,22 @@ cat ~/Desktops/Desktop1/wordcraft.desktop
 cat ~/run-wordcraft.sh
 cat ~/craft-run.sh
 ```
+```
+cp ~/craft-run.sh ~/craft-run.sh.bak
+
+cat > ~/craft-run.sh <<'EOF'
+#!/bin/bash
+
+G="$HOME/glibc/lib/x86_64-linux-gnu"
+APP="$1"
+shift
+
+cd "$HOME" || exit 1
+
+export LD_LIBRARY_PATH="$G"
+
+exec "$APP" "$@" >> "$HOME/craft.log" 2>&1
+EOF
+
+chmod +x ~/craft-run.sh
+```
