@@ -34,3 +34,10 @@ for id in artcraft-launcher photocraft figcraft wordcraft gridcraft deckcraft pd
   cp "$f" ~/.local/share/applications/
 done
 ```
+
+```
+G=~/glibc/lib/x86_64-linux-gnu
+W=~/craft/wordcraft-0.22.0-linux-x86_64/bin/wordcraft
+
+"$G/ld-linux-x86-64.so.2" --library-path "$G:/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu" --argv0 "$W" "$W"
+```
