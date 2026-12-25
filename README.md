@@ -171,3 +171,16 @@ EOF
 
 chmod +x ~/Desktops/Desktop1/WordCraft-new.desktop
 ```
+
+```
+F=~/Desktops/Desktop1/wordcraft.desktop
+
+cp "$F" ~/wordcraft.desktop.bak
+
+sed -i "s|^Exec=.*|Exec=$HOME/run-wordcraft.sh|" "$F"
+
+chmod +x "$F"
+cp "$F" ~/.local/share/applications/
+
+rm -f ~/Desktops/Desktop1/WordCraft-new.desktop
+```
