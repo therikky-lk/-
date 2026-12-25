@@ -75,3 +75,9 @@ W=~/craft/wordcraft-0.22.0-linux-x86_64/bin/wordcraft
 
 LD_LIBRARY_PATH="$G" "$W.test"
 ```
+
+```
+cat ~/Desktops/Desktop1/wordcraft.desktop
+cat ~/run-wordcraft.sh
+cat ~/craft-run.sh
+```
