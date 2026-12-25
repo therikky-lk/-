@@ -100,3 +100,24 @@ EOF
 
 chmod +x ~/craft-run.sh
 ```
+
+```
+cat > ~/craft-run.sh <<'EOF'
+#!/bin/bash
+
+G="$HOME/glibc/lib/x86_64-linux-gnu"
+
+if [ $# -eq 0 ]; then
+    echo "ERROR: no application argument" >> "$HOME/craft.log"
+    exit 1
+fi
+
+export LD_LIBRARY_PATH="$G"
+
+cd "$HOME" || exit 1
+
+exec "$@" >> "$HOME/craft.log" 2>&1
+EOF
+
+chmod +x ~/craft-run.sh
+```
