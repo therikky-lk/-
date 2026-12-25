@@ -131,3 +131,17 @@ sed -i "s|^Exec=.*|Exec=/bin/bash $HOME/craft-run.sh $W %f|" "$F"
 chmod +x "$F"
 cp "$F" ~/.local/share/applications/
 ```
+
+```
+cat > ~/run-wordcraft.sh <<'EOF'
+#!/bin/bash
+export LD_LIBRARY_PATH="$HOME/glibc/lib/x86_64-linux-gnu"
+exec "$HOME/craft/wordcraft-0.22.0-linux-x86_64/bin/wordcraft.test" "$@"
+EOF
+
+chmod +x ~/run-wordcraft.sh
+
+sed -i "s|^Exec=.*|Exec=/bin/bash $HOME/run-wordcraft.sh %f|" ~/Desktops/Desktop1/wordcraft.desktop
+
+cp ~/Desktops/Desktop1/wordcraft.desktop ~/.local/share/applications/
+```
