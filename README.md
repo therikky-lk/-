@@ -121,3 +121,13 @@ EOF
 
 chmod +x ~/craft-run.sh
 ```
+
+```
+F="$HOME/Desktops/Desktop1/wordcraft.desktop"
+W="$HOME/craft/wordcraft-0.22.0-linux-x86_64/bin/wordcraft.test"
+
+sed -i "s|^Exec=.*|Exec=/bin/bash $HOME/craft-run.sh $W %f|" "$F"
+
+chmod +x "$F"
+cp "$F" ~/.local/share/applications/
+```
