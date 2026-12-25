@@ -58,3 +58,14 @@ P=$(find ~/Загрузки -type f -name patchelf | head -1)
 chmod +x "$P"
 "$P" --version
 ```
+
+```
+W=~/craft/wordcraft-0.22.0-linux-x86_64/bin/wordcraft
+G=~/glibc/lib/x86_64-linux-gnu
+
+cp "$W" "$W.test"
+
+"$P" --set-interpreter "$G/ld-linux-x86-64.so.2" --add-rpath "$G" "$W.test"
+
+"$W.test"
+````
