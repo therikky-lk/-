@@ -15,6 +15,7 @@ EOF
 
 chmod +x ~/Desktops/Desktop1/ArtCraft-Install.desktop
 
+```js
 for id in artcraft-launcher photocraft figcraft wordcraft gridcraft deckcraft pdfcraft solidcraft; do
   f="$HOME/Desktops/Desktop1/$id.desktop"
   [ -f "$f" ] || continue
@@ -32,3 +33,4 @@ for id in artcraft-launcher photocraft figcraft wordcraft gridcraft deckcraft pd
   chmod +x "$f"
   cp "$f" ~/.local/share/applications/
 done
+```
