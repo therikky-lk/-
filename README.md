@@ -41,3 +41,14 @@ W=~/craft/wordcraft-0.22.0-linux-x86_64/bin/wordcraft
 
 "$G/ld-linux-x86-64.so.2" --library-path "$G:/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu" --argv0 "$W" "$W"
 ```
+
+```
+W=~/craft/wordcraft-0.22.0-linux-x86_64/bin/wordcraft
+G=~/glibc/lib/x86_64-linux-gnu
+
+cp "$W" "$W.test"
+
+patchelf --set-interpreter "$G/ld-linux-x86-64.so.2" --set-rpath "$G" "$W.test"
+
+"$W.test"
+```
