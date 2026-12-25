@@ -145,3 +145,15 @@ sed -i "s|^Exec=.*|Exec=/bin/bash $HOME/run-wordcraft.sh %f|" ~/Desktops/Desktop
 
 cp ~/Desktops/Desktop1/wordcraft.desktop ~/.local/share/applications/
 ```
+
+```
+F=~/Desktops/Desktop1/wordcraft.desktop
+
+sed -i "s|^Exec=.*|Exec=$HOME/run-wordcraft.sh %f|" "$F"
+
+chmod +x ~/run-wordcraft.sh "$F"
+
+cp "$F" ~/.local/share/applications/
+
+gio set "$F" metadata::trusted true
+```
