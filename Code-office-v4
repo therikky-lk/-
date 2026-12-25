@@ -1,0 +1,168 @@
+#!/bin/bash
+set -eo pipefail
+[[ $(uname -m) == x86_64 ]] || { echo 'Требуется x86_64'; exit 1; }
+for c in curl python3 sha256sum tar; do command -v "$c" >/dev/null || { echo "Нет $c"; exit 1; }; done
+APPS=$HOME/craft
+GL=$HOME/glibc
+MENU=$HOME/.local/share/applications
+DESK=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+[[ -d $HOME/Desktops/Desktop1 ]] && DESK=$HOME/Desktops/Desktop1
+[[ -n $DESK && $DESK != "$HOME" ]] || DESK=$HOME/Desktop
+mkdir -p "$APPS" "$MENU" "$DESK"
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+fetch() { curl -fL --connect-timeout 20 --retry 2 "$1" -o "$2"; }
+if [[ $(printf '%s\n' 2.35 "$(getconf GNU_LIBC_VERSION | awk '{print $2}')" | sort -V | head -1) != 2.35 ]]; then
+  if [[ ! -x $GL/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 ]]; then
+    base=https://mirror.yandex.ru/debian/pool/main/g/glibc
+    deb=$(curl -fsSL "$base/" | grep -oE 'libc6_2\.36-[^"<> ]+_amd64\.deb' | sort -Vu | tail -1)
+    [[ -n $deb ]]; fetch "$base/$deb" "$TMP/libc.deb"
+    mkdir -p "$GL"; dpkg-deb -x "$TMP/libc.deb" "$GL"
+  fi
+fi
+G=$GL/lib/x86_64-linux-gnu
+legacy=0
+if [[ $(printf '%s\n' 2.35 "$(getconf GNU_LIBC_VERSION | awk '{print $2}')" | sort -V | head -1) != 2.35 ]]; then
+  legacy=1
+  P=''
+  for candidate in "$HOME/.local/bin/patchelf" "$(command -v patchelf || true)"; do
+    if [[ -n $candidate && -x $candidate ]] && "$candidate" --version >/dev/null 2>&1; then P=$candidate; break; fi
+  done
+  if [[ -z $P ]]; then
+    echo 'Скачивание patchelf 0.19.2 (x86_64)...'
+    url=https://github.com/NixOS/patchelf/releases/download/0.19.2/patchelf-0.19.2-x86_64.tar.gz
+    if fetch "$url" "$TMP/patchelf.tar.gz" &&
+       printf '%s  %s\n' '2abdc34fbe949c995a1baa4ec310896a085588a45a99cd0d726851bdfac2a4bb' "$TMP/patchelf.tar.gz" | sha256sum -c - &&
+       mkdir -p "$TMP/patchelf" && tar -xzf "$TMP/patchelf.tar.gz" -C "$TMP/patchelf"; then
+      candidate=$(find "$TMP/patchelf" -type f -path '*/bin/patchelf' -print -quit)
+      if [[ -n $candidate ]] && chmod +x "$candidate" && "$candidate" --version; then
+        mkdir -p "$HOME/.local/bin"
+        install -m 755 "$candidate" "$HOME/.local/bin/patchelf.tmp"
+        mv -f "$HOME/.local/bin/patchelf.tmp" "$HOME/.local/bin/patchelf"
+        P="$HOME/.local/bin/patchelf"
+      fi
+    fi
+  fi
+  if [[ -z $P ]]; then
+    while IFS= read -r -d '' candidate; do
+      if chmod +x "$candidate" && "$candidate" --version >/dev/null 2>&1; then P=$candidate; break; fi
+    done < <(find "$HOME/Загрузки" "$HOME/Downloads" -type f -name patchelf -print0 2>/dev/null || true)
+  fi
+  [[ -n $P ]] || { echo 'Не удалось получить patchelf. Распакуйте официальный архив в Загрузки и повторите запуск.'; exit 1; }
+  "$P" --version
+fi
+cat > "$HOME/craft-run.sh" <<'RUN'
+#!/bin/bash
+G=$HOME/glibc/lib/x86_64-linux-gnu
+v=$(getconf GNU_LIBC_VERSION | awk '{print $2}')
+if [[ $(printf '%s\n' 2.35 "$v" | sort -V | head -1) != 2.35 ]]; then
+  if [[ -x $1.astra ]]; then
+    exe=$1.astra; shift
+    LD_LIBRARY_PATH="$G" exec "$exe" "$@"
+  fi
+  exec "$G/ld-linux-x86-64.so.2" --library-path "$G:/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu" "$@"
+fi
+exec "$@"
+RUN
+chmod +x "$HOME/craft-run.sh"
+patch_app() {
+  local exe=$1
+  ((legacy)) || return 0
+  [[ -x $exe ]] || return 1
+  cp -p "$exe" "$exe.astra.tmp" || return 1
+  "$P" --set-interpreter "$G/ld-linux-x86-64.so.2" --add-rpath "$G" "$exe.astra.tmp" || { rm -f "$exe.astra.tmp"; return 1; }
+  mv -f "$exe.astra.tmp" "$exe.astra"
+}
+configure_app() {
+  local id=$1 title=$2 cat=$3 ver=$4 dir=$5 exe wrapper icon mime m
+  patch_app "$dir/bin/$id" || return 1
+  exe="$dir/bin/$id"
+  ((legacy == 0)) || exe="$exe.astra"
+  wrapper="$HOME/run-$id.sh"
+  {
+    echo '#!/bin/bash'
+    printf 'cd %q || exit 1\n' "$HOME"
+    if ((legacy)); then printf 'export LD_LIBRARY_PATH=%q\n' "$G"; fi
+    printf 'exec %q "$@" >> "$HOME/craft.log" 2>&1\n' "$exe"
+  } > "$wrapper.tmp" || return 1
+  chmod +x "$wrapper.tmp" && mv -f "$wrapper.tmp" "$wrapper" || return 1
+  icon=$(find "$dir" -type f -name "*$id.png" -print -quit); icon=${icon:-application-x-executable}
+  mime=''
+  case $id in
+    wordcraft) mime='application/vnd.oasis.opendocument.text;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/msword;application/rtf;text/rtf;' ;;
+    gridcraft) mime='application/vnd.oasis.opendocument.spreadsheet;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel.sheet.macroEnabled.12;application/vnd.ms-excel.sheet.binary.macroEnabled.12;text/csv;text/tab-separated-values;' ;;
+    deckcraft) mime='application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-powerpoint;' ;;
+    pdfcraft) mime='application/pdf;' ;;
+  esac
+  cat > "$MENU/$id.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=$title
+Exec=$wrapper %f
+Icon=$icon
+Terminal=false
+Path=$HOME
+Categories=$cat
+MimeType=$mime
+DESKTOP
+  sed "s|^Exec=.*|Exec=$wrapper|" "$MENU/$id.desktop" > "$DESK/$id.desktop.tmp" || return 1
+  chmod +x "$DESK/$id.desktop.tmp" && mv -f "$DESK/$id.desktop.tmp" "$DESK/$id.desktop" || return 1
+  printf '%s\n' "$ver" > "$APPS/$id.version"
+  if [[ -n $mime ]]; then
+    update-desktop-database "$MENU" 2>/dev/null || true
+    for m in ${mime//;/ }; do xdg-mime default "$id.desktop" "$m" || echo "Не удалось назначить $m"; done
+  fi
+  echo "Готово: $title $ver"
+}
+install_app() (
+  set -e
+  id=$1; title=$2; repo=$3; cat=$4
+  curl -fsSL --connect-timeout 20 --retry 2 "https://api.github.com/repos/$repo/releases/latest" > "$TMP/release.json"
+  info=$(python3 - "$id" "$TMP/release.json" <<'PY'
+import json,sys,re
+j=json.load(open(sys.argv[2])); v=j['tag_name'].lstrip('v'); assert re.fullmatch(r'\d+(\.\d+)+',v)
+a=next(a for a in j['assets'] if a['name']==f'{sys.argv[1]}-{v}-linux-x86_64.tar.gz')
+print(v,a['browser_download_url'],a.get('digest') or '-',sep='\t')
+PY
+)
+  IFS=$'\t' read -r ver url digest <<< "$info"
+  old=$(cat "$APPS/$id.version" 2>/dev/null || true)
+  for d in "$APPS/$id-"*-linux-x86_64; do
+    [[ -x $d/bin/$id ]] || continue
+    v=${d##*/}; v=${v#"$id-"}; v=${v%-linux-x86_64}
+    [[ $v =~ ^[0-9]+(\.[0-9]+)+$ ]] || continue
+    old=$(printf '%s\n' "$old" "$v" | sort -V | tail -1)
+  done
+  if [[ -n $old && -x $APPS/$id-$old-linux-x86_64/bin/$id && $(printf '%s\n' "$old" "$ver" | sort -V | tail -1) == "$old" ]]; then ver=$old; fi
+  dir=$APPS/$id-$ver-linux-x86_64
+  if [[ ! -x $dir/bin/$id ]]; then
+    fetch "$url" "$TMP/$id.tar.gz"
+    [[ $digest == sha256:* ]] || { echo 'Нет SHA256'; exit 1; }
+    printf '%s  %s\n' "${digest#sha256:}" "$TMP/$id.tar.gz" | sha256sum -c -
+    mkdir "$TMP/$id"; tar -xzf "$TMP/$id.tar.gz" -C "$TMP/$id"
+    exe=$(find "$TMP/$id" -type f -path "*/bin/$id" -print -quit)
+    [[ -n $exe && -x $exe ]] || { echo 'Неизвестная структура архива'; exit 1; }
+    [[ ! -e $dir ]] || mv "$dir" "$dir.bak.$(date +%s)"
+    mv "$(dirname "$(dirname "$exe")")" "$dir"
+  fi
+  configure_app "$id" "$title" "$cat" "$ver" "$dir"
+)
+
+failed=0
+for spec in 'artcraft-launcher|ArtCraft Launcher|storytold/craft-launcher|Utility;' 'photocraft|PhotoCraft|storytold/photocraft|Graphics;' 'figcraft|FigCraft|storytold/figcraft|Graphics;' 'wordcraft|WordCraft|storytold/wordcraft|Office;WordProcessor;' 'gridcraft|GridCraft|storytold/gridcraft|Office;Spreadsheet;' 'deckcraft|DeckCraft|storytold/deckcraft|Office;Presentation;' 'plancraft|PlanCraft|storytold/plancraft|Office;ProjectManagement;' 'pdfcraft|PdfCraft|storytold/pdfcraft|Office;Viewer;' 'solidcraft|SolidCraft|tangency-labs/solidcraft|Graphics;Engineering;'; do
+  IFS='|' read -r id title repo cat <<< "$spec"
+  if [[ ${1:-} == --fix-installed ]]; then
+    dir=''; ver=''
+    for d in "$APPS/$id-"*-linux-x86_64; do
+      [[ -x $d/bin/$id ]] || continue
+      v=${d##*/}; v=${v#"$id-"}; v=${v%-linux-x86_64}
+      [[ $v =~ ^[0-9]+(\.[0-9]+)+$ ]] || continue
+      if [[ -z $ver ]] || [[ $(printf '%s\n' "$ver" "$v" | sort -V | tail -1) == "$v" ]]; then dir=$d; ver=$v; fi
+    done
+    [[ -n $dir ]] || continue
+    if ! configure_app "$id" "$title" "$cat" "$ver" "$dir"; then echo "Ошибка: $title"; failed=1; fi
+    continue
+  fi
+  set +e; install_app "$id" "$title" "$repo" "$cat"; rc=$?; set -e
+  if ((rc)); then echo "Ошибка: $title"; failed=1; fi
+done
+exit "$failed"
