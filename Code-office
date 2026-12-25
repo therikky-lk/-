@@ -1,0 +1,95 @@
+#!/bin/bash
+set -eo pipefail
+[[ $(uname -m) == x86_64 ]] || { echo 'Требуется x86_64'; exit 1; }
+for c in curl python3 sha256sum tar; do command -v "$c" >/dev/null || { echo "Нет $c"; exit 1; }; done
+APPS=$HOME/craft
+GL=$HOME/glibc
+MENU=$HOME/.local/share/applications
+DESK=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+[[ -d $HOME/Desktops/Desktop1 ]] && DESK=$HOME/Desktops/Desktop1
+[[ -n $DESK && $DESK != "$HOME" ]] || DESK=$HOME/Desktop
+mkdir -p "$APPS" "$MENU" "$DESK"
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+fetch() { curl -fL --connect-timeout 20 --retry 2 "$1" -o "$2"; }
+if [[ $(printf '%s\n' 2.35 "$(getconf GNU_LIBC_VERSION | awk '{print $2}')" | sort -V | head -1) != 2.35 ]]; then
+  if [[ ! -x $GL/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 ]]; then
+    base=https://mirror.yandex.ru/debian/pool/main/g/glibc
+    deb=$(curl -fsSL "$base/" | grep -oE 'libc6_2\.36-[^"<> ]+_amd64\.deb' | sort -Vu | tail -1)
+    [[ -n $deb ]]; fetch "$base/$deb" "$TMP/libc.deb"
+    mkdir -p "$GL"; dpkg-deb -x "$TMP/libc.deb" "$GL"
+  fi
+fi
+cat > "$HOME/craft-run.sh" <<'RUN'
+#!/bin/bash
+G=$HOME/glibc/lib/x86_64-linux-gnu
+v=$(getconf GNU_LIBC_VERSION | awk '{print $2}')
+if [[ $(printf '%s\n' 2.35 "$v" | sort -V | head -1) != 2.35 ]]; then
+  exec "$G/ld-linux-x86-64.so.2" --library-path "$G:/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu" "$@"
+fi
+exec "$@"
+RUN
+chmod +x "$HOME/craft-run.sh"
+install_app() (
+  set -e
+  id=$1; title=$2; repo=$3; cat=$4
+  curl -fsSL --connect-timeout 20 --retry 2 "https://api.github.com/repos/$repo/releases/latest" > "$TMP/release.json"
+  info=$(python3 - "$id" "$TMP/release.json" <<'PY'
+import json,sys,re
+j=json.load(open(sys.argv[2])); v=j['tag_name'].lstrip('v'); assert re.fullmatch(r'\d+(\.\d+)+',v)
+a=next(a for a in j['assets'] if a['name']==f'{sys.argv[1]}-{v}-linux-x86_64.tar.gz')
+print(v,a['browser_download_url'],a.get('digest') or '-',sep='\t')
+PY
+)
+  IFS=$'\t' read -r ver url digest <<< "$info"
+  old=$(cat "$APPS/$id.version" 2>/dev/null || true)
+  for d in "$APPS/$id-"*-linux-x86_64; do
+    [[ -x $d/bin/$id ]] || continue
+    v=${d##*/}; v=${v#"$id-"}; v=${v%-linux-x86_64}
+    [[ $v =~ ^[0-9]+(\.[0-9]+)+$ ]] || continue
+    old=$(printf '%s\n' "$old" "$v" | sort -V | tail -1)
+  done
+  if [[ -n $old && -x $APPS/$id-$old-linux-x86_64/bin/$id && $(printf '%s\n' "$old" "$ver" | sort -V | tail -1) == "$old" ]]; then ver=$old; fi
+  dir=$APPS/$id-$ver-linux-x86_64
+  if [[ ! -x $dir/bin/$id ]]; then
+    fetch "$url" "$TMP/$id.tar.gz"
+    [[ $digest == sha256:* ]] || { echo 'Нет SHA256'; exit 1; }
+    printf '%s  %s\n' "${digest#sha256:}" "$TMP/$id.tar.gz" | sha256sum -c -
+    mkdir "$TMP/$id"; tar -xzf "$TMP/$id.tar.gz" -C "$TMP/$id"
+    exe=$(find "$TMP/$id" -type f -path "*/bin/$id" -print -quit)
+    [[ -n $exe && -x $exe ]] || { echo 'Неизвестная структура архива'; exit 1; }
+    [[ ! -e $dir ]] || mv "$dir" "$dir.bak.$(date +%s)"
+    mv "$(dirname "$(dirname "$exe")")" "$dir"
+  fi
+  icon=$(find "$dir" -type f -name "*$id.png" -print -quit); icon=${icon:-application-x-executable}
+  mime=''
+  case $id in
+    wordcraft) mime='application/vnd.oasis.opendocument.text;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/msword;application/rtf;text/rtf;' ;;
+    gridcraft) mime='application/vnd.oasis.opendocument.spreadsheet;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel.sheet.macroEnabled.12;application/vnd.ms-excel.sheet.binary.macroEnabled.12;text/csv;text/tab-separated-values;' ;;
+    deckcraft) mime='application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-powerpoint;' ;;
+    pdfcraft) mime='application/pdf;' ;;
+  esac
+  cat > "$MENU/$id.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=$title
+Exec="$HOME/craft-run.sh" "$dir/bin/$id" %f
+Icon=$icon
+Terminal=false
+Categories=$cat
+MimeType=$mime
+DESKTOP
+  cp "$MENU/$id.desktop" "$DESK/$id.desktop"; chmod +x "$DESK/$id.desktop"
+  printf '%s\n' "$ver" > "$APPS/$id.version"
+  if [[ -n $mime ]]; then
+    update-desktop-database "$MENU" 2>/dev/null || true
+    for m in ${mime//;/ }; do xdg-mime default "$id.desktop" "$m" || echo "Не удалось назначить $m"; done
+  fi
+  echo "Готово: $title $ver"
+)
+failed=0
+for spec in 'artcraft-launcher|ArtCraft Launcher|storytold/craft-launcher|Utility;' 'photocraft|PhotoCraft|storytold/photocraft|Graphics;' 'figcraft|FigCraft|storytold/figcraft|Graphics;' 'wordcraft|WordCraft|storytold/wordcraft|Office;WordProcessor;' 'gridcraft|GridCraft|storytold/gridcraft|Office;Spreadsheet;' 'deckcraft|DeckCraft|storytold/deckcraft|Office;Presentation;' 'pdfcraft|PdfCraft|storytold/pdfcraft|Office;Viewer;' 'solidcraft|SolidCraft|tangency-labs/solidcraft|Graphics;Engineering;'; do
+  IFS='|' read -r id title repo cat <<< "$spec"
+  set +e; install_app "$id" "$title" "$repo" "$cat"; rc=$?; set -e
+  if ((rc)); then echo "Ошибка: $title"; failed=1; fi
+done
+exit "$failed"
