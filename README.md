@@ -157,3 +157,17 @@ cp "$F" ~/.local/share/applications/
 
 gio set "$F" metadata::trusted true
 ```
+
+```
+cat > ~/Desktops/Desktop1/WordCraft-new.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=WordCraft NEW
+Exec=$HOME/run-wordcraft.sh
+Terminal=false
+Path=$HOME
+Icon=accessories-text-editor
+EOF
+
+chmod +x ~/Desktops/Desktop1/WordCraft-new.desktop
+```
