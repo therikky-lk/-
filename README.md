@@ -52,3 +52,9 @@ patchelf --set-interpreter "$G/ld-linux-x86-64.so.2" --set-rpath "$G" "$W.test"
 
 "$W.test"
 ```
+
+```
+P=$(find ~/Загрузки -type f -name patchelf | head -1)
+chmod +x "$P"
+"$P" --version
+```
